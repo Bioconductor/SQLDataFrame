@@ -128,15 +128,27 @@ setMethod("dbtype", "SQLColumnSeed", function(x) x@dbtype)
 setMethod("extract_array", "SQLColumnSeed", function(x, index) {
     con <- acquireConn(path(x), dbtype(x))
     i <- index[[1]]
-    if (is.null(i)) {
-        res <- DBI::dbGetQuery(con, paste0("SELECT ", x@column, " FROM ", sqltable(x)))
-    } else {
-        DBI::dbWriteTable(con, "tmp_indices", data.frame(indices=i), temporary=TRUE, overwrite=TRUE)
-        res <- DBI::dbGetQuery(con, sprintf("SELECT x.%s,x.dotrow FROM (SELECT %s, ROW_NUMBER () OVER (ORDER BY 1) AS dotrow FROM %s) x INNER JOIN tmp_indices ON tmp_indices.indices = x.dotrow",
-                                            x@column, x@column, sqltable(x))
-                               )
-        res <- res[match(i, res$dotrow), x@column, drop=FALSE]
-    }  
+    res <- DBI::dbGetQuery(con, paste0("SELECT ", x@column, " FROM ", sqltable(x)))
+    if (!is.null(i)) {
+        ## 'ROW_NUMBER() OVER (ORDER BY 1)' used to be relied on here (via a
+        ## join against a temporary table of requested indices) to assign
+        ## each row a stable position before matching it against 'i'. In
+        ## SQLite, the integer literal in that ORDER BY happens to be taken
+        ## as "no particular order" (ties broken by scan order, which
+        ## matches the row's natural/insertion position for a simple,
+        ## unfiltered scan). In DuckDB, however, the same ORDER BY 1 sorts
+        ## by the value of the first selected column -- i.e. by the data
+        ## itself, not by row position -- so whenever the column has
+        ## duplicate values, rows got assigned to the wrong position and
+        ## extract_array() silently returned incorrect results. Avoid the
+        ## issue entirely by not assigning row numbers in SQL: an unfiltered,
+        ## unordered single-column scan already returns rows in their
+        ## natural/insertion order on both backends (this is also what the
+        ## 'i' missing/NULL case above has always relied on), so subset by
+        ## position in R instead.
+        ## See https://github.com/Bioconductor/SQLDataFrame/issues/10
+        res <- res[i, x@column, drop=FALSE]
+    }
     array(res[,x@column])
 })
 
