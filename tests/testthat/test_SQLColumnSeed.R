@@ -26,6 +26,16 @@ for (tp in c("sqlite", "duckdb")) {
         ## duplicates
         keep <- c(1,2,3,1,3,5,2,4,6)
         expect_identical(as.vector(extract_array(y, list(keep))), example_df$wt[keep])
+
+        ## Reversed order, deterministically: with duplicate values in the
+        ## underlying column (e.g. 'wt' has two rows equal to 3.44 and two
+        ## equal to 3.57 in mtcars), a row-numbering scheme based on the
+        ## values themselves (rather than row position) can silently
+        ## assign the wrong row to a requested index whenever it lands on
+        ## a duplicated value. See
+        ## https://github.com/Bioconductor/SQLDataFrame/issues/10
+        keep <- rev(seq_len(length(y)))
+        expect_identical(as.vector(extract_array(y, list(keep))), example_df$wt[keep])
     })
 }
 
